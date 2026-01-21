@@ -1,0 +1,8 @@
+ccxt
+pandas
+python-dotenv
+requests
+numpy
+websocket-client
+streamlit
+plotly
