@@ -148,8 +148,20 @@ else:
                 showlegend=False
             ), row=1, col=1)
 
-    fig.update_layout(height=800, xaxis_rangeslider_visible=False)
-    st.plotly_chart(fig, use_container_width=True)
+    fig.update_layout(
+        height=800, 
+        xaxis_rangeslider_visible=True,  # 开启时间进度拉动条
+        xaxis_rangeslider_thickness=0.05, # 设置拉动条高度
+        hovermode='x unified',           # 统一显示该时间点所有数据(包含OHLC)
+        dragmode='pan'                   # 默认鼠标模式为平移
+    )
+    
+    # 允许滚轮缩放
+    st.plotly_chart(fig, use_container_width=True, config={
+        'scrollZoom': True, 
+        'displayModeBar': True,
+        'modeBarButtonsable': True
+    })
 
     # 显示信号列表
     st.subheader("信号列表详情")

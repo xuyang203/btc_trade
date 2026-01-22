@@ -50,26 +50,36 @@ class MarketDataManager:
             timeframe = config.TIMEFRAME
             
         try:
-            # 显式重载 markets，确保使用 future
-            # 某些版本的 ccxt 可能需要显式指定 type='future'
-            # 或者 symbol 格式需要调整
-            
+            # 尝试使用配置的实例获取数据
             ohlcv = self.exchange.fetch_ohlcv(symbol, timeframe, limit=limit)
-            df = pd.DataFrame(ohlcv, columns=['timestamp', 'open', 'high', 'low', 'close', 'volume'])
-            df['timestamp'] = pd.to_datetime(df['timestamp'], unit='ms')
-            return df
         except Exception as e:
-            print(f"Error fetching OHLCV: {e}")
-            # 如果不是连接错误，可能不需要 fallback 到 mock data，而是直接抛出让上层处理
-            # 这里为了保持原有逻辑
-            if "ConnectTimeout" in str(e) or "ProxyError" in str(e):
-                 print("连接超时或代理错误。请检查网络。")
-            
-            # 仅在演示模式下 fallback? 
-            # 用户的意图是"需要获取数据"，所以如果失败了应该报错而不是给假数据
-            # 但之前的代码有 fallback，为了不破坏之前的 main.py 逻辑，我们暂时保留
-            # 但在 download 工具中，我们直接使用了 exchange.fetch_ohlcv，所以不走这里
-            return pd.DataFrame() # 返回空，让上层决定
+            # 如果是鉴权错误或参数错误，尝试使用匿名实例重试
+            # -2008: Invalid Api-Key ID
+            # -2014: API-key format invalid
+            # -2015: Invalid API-key, IP, or permissions
+            err_msg = str(e)
+            if "Invalid Api-Key" in err_msg or "Invalid API-key" in err_msg or "Signature for this request is not valid" in err_msg:
+                print(f"API Key 鉴权失败 ({err_msg})，尝试使用匿名模式获取公共数据...")
+                try:
+                    # 创建临时的匿名实例
+                    anon_exchange = self.exchange_class({
+                        'enableRateLimit': True,
+                        'options': {'defaultType': 'future'},
+                        'proxies': self.exchange.proxies if hasattr(self.exchange, 'proxies') else None
+                    })
+                    ohlcv = anon_exchange.fetch_ohlcv(symbol, timeframe, limit=limit)
+                except Exception as e2:
+                    print(f"匿名获取数据也失败: {e2}")
+                    return pd.DataFrame()
+            else:
+                print(f"Error fetching OHLCV: {e}")
+                if "ConnectTimeout" in str(e) or "ProxyError" in str(e):
+                     print("连接超时或代理错误。请检查网络。")
+                return pd.DataFrame()
+
+        df = pd.DataFrame(ohlcv, columns=['timestamp', 'open', 'high', 'low', 'close', 'volume'])
+        df['timestamp'] = pd.to_datetime(df['timestamp'], unit='ms')
+        return df
 
     def get_current_price(self, symbol=None):
         if symbol is None:

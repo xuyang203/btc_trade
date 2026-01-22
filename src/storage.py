@@ -143,6 +143,24 @@ class DataStorage:
         finally:
             conn.close()
 
+    def get_last_timestamp(self):
+        """
+        获取数据库中最后一条 K 线的时间戳
+        """
+        conn = sqlite3.connect(self.db_path)
+        try:
+            query = f'SELECT MAX(timestamp) as last_ts FROM "{self.table_name}"'
+            cursor = conn.cursor()
+            cursor.execute(query)
+            result = cursor.fetchone()
+            if result and result[0]:
+                return pd.to_datetime(result[0])
+            return None
+        except Exception as e:
+            return None
+        finally:
+            conn.close()
+
     def load_from_db(self, limit=500):
         """
         从数据库读取最新的 K 线数据

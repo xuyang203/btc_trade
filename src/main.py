@@ -2,6 +2,7 @@ import time
 import sys
 import os
 import pandas as pd
+from datetime import datetime
 
 # 确保项目根目录在 path 中
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -30,18 +31,39 @@ def main():
         nonlocal history_df
         print("正在获取历史数据以初始化策略...")
         
-        df = market_data.fetch_ohlcv(limit=100) 
+        # 1. 检查本地数据库最新的时间
+        last_ts = storage.get_last_timestamp()
+        fetch_limit = 500
+        
+        if last_ts:
+            # 计算缺失的数据量
+            # 假设 timeframe 是 1h，需要计算当前时间与 last_ts 的小时差
+            # 这里简单处理，如果 last_ts 距今超过 500 个周期，就取 500（或者更多，视 API 限制而定）
+            # Binance API 单次最多 1000
+            
+            # 估算差值 (以小时为例)
+            time_diff = datetime.now() - last_ts
+            hours_diff = time_diff.total_seconds() / 3600
+            
+            if hours_diff > 1:
+                fetch_limit = min(1000, int(hours_diff) + 10) # 多取一点作为缓冲
+                fetch_limit = max(500, fetch_limit) # 至少取 500 以满足策略
+                print(f"检测到上次运行时间为 {last_ts}，距今约 {int(hours_diff)} 小时，将尝试补全 {fetch_limit} 条数据")
+        
+        # 2. 从交易所获取数据
+        df = market_data.fetch_ohlcv(limit=fetch_limit) 
+        
         if not df.empty:
             history_df = df
             print(f"历史数据初始化完成，共 {len(history_df)} 条")
             
-            # 顺便保存初始数据到本地 (去重)
+            # 3. 保存到本地 (去重)
             print("正在同步初始数据到本地存储...")
             storage.save_to_csv(df, mode='a')
             storage.save_to_db(df)
         else:
             print("⚠️ 警告: 无法从交易所获取历史数据。尝试从本地数据库加载...")
-            df = storage.load_from_db(limit=100)
+            df = storage.load_from_db(limit=500)
             if not df.empty:
                 history_df = df
                 print(f"✅ 已从本地加载 {len(history_df)} 条历史数据")
@@ -79,9 +101,9 @@ def main():
                 new_row = pd.DataFrame([candle])
                 history_df = pd.concat([history_df, new_row], ignore_index=True)
                 
-                # 保持 DataFrame 长度不过大
-                if len(history_df) > 100:
-                    history_df = history_df.iloc[-100:]
+                # 保持 DataFrame 长度不过大，但必须满足策略需求 (至少 200)
+                if len(history_df) > 500:
+                    history_df = history_df.iloc[-500:]
             
         # 2. 实时保存到数据库 (控制频率，例如每 1 秒一次，或者如果是 closed 则立即保存)
         now = time.time()
