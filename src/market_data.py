@@ -40,7 +40,7 @@ class MarketDataManager:
             
         self.exchange = self.exchange_class(exchange_config)
 
-    def fetch_ohlcv(self, symbol=None, timeframe=None, limit=100):
+    def fetch_ohlcv(self, symbol=None, timeframe=None, limit=100, since=None):
         """
         获取K线数据
         """
@@ -51,7 +51,7 @@ class MarketDataManager:
             
         try:
             # 尝试使用配置的实例获取数据
-            ohlcv = self.exchange.fetch_ohlcv(symbol, timeframe, limit=limit)
+            ohlcv = self.exchange.fetch_ohlcv(symbol, timeframe, limit=limit, since=since)
         except Exception as e:
             # 如果是鉴权错误或参数错误，尝试使用匿名实例重试
             # -2008: Invalid Api-Key ID
@@ -62,12 +62,22 @@ class MarketDataManager:
                 print(f"API Key 鉴权失败 ({err_msg})，尝试使用匿名模式获取公共数据...")
                 try:
                     # 创建临时的匿名实例
+                    # 显式构造代理配置，确保与全局配置一致
+                    proxy_config = {}
+                    if config.HTTP_PROXY or config.HTTPS_PROXY:
+                        proxy_config = {
+                            'http': config.HTTP_PROXY,
+                            'https': config.HTTPS_PROXY,
+                        }
+
                     anon_exchange = self.exchange_class({
                         'enableRateLimit': True,
                         'options': {'defaultType': 'future'},
-                        'proxies': self.exchange.proxies if hasattr(self.exchange, 'proxies') else None
+                        'proxies': proxy_config
                     })
-                    ohlcv = anon_exchange.fetch_ohlcv(symbol, timeframe, limit=limit)
+                    # 匿名模式下，有些参数可能不被支持或导致问题，确保参数正确
+                    # 对于 binance, fetch_ohlcv 支持 limit 和 since
+                    ohlcv = anon_exchange.fetch_ohlcv(symbol, timeframe, limit=limit, since=since)
                 except Exception as e2:
                     print(f"匿名获取数据也失败: {e2}")
                     return pd.DataFrame()

@@ -27,38 +27,34 @@ def main():
     history_df = pd.DataFrame()
     last_db_update = 0
     
-    def init_history():
+    def sync_data():
         nonlocal history_df
-        print("正在获取历史数据以初始化策略...")
+        print("🔄 开始同步历史数据...")
         
         # 1. 检查本地数据库最新的时间
         last_ts = storage.get_last_timestamp()
-        fetch_limit = 500
+        
+        # 强制获取最近 1000 条数据 (约 40 天)，以覆盖任何最近的缺口
+        fetch_limit = 1000
         
         if last_ts:
-            # 计算缺失的数据量
-            # 假设 timeframe 是 1h，需要计算当前时间与 last_ts 的小时差
-            # 这里简单处理，如果 last_ts 距今超过 500 个周期，就取 500（或者更多，视 API 限制而定）
-            # Binance API 单次最多 1000
-            
-            # 估算差值 (以小时为例)
             time_diff = datetime.now() - last_ts
             hours_diff = time_diff.total_seconds() / 3600
-            
+            print(f"检测到上次运行时间为 {last_ts}，距今约 {int(hours_diff)} 小时")
             if hours_diff > 1:
-                fetch_limit = min(1000, int(hours_diff) + 10) # 多取一点作为缓冲
-                fetch_limit = max(500, fetch_limit) # 至少取 500 以满足策略
-                print(f"检测到上次运行时间为 {last_ts}，距今约 {int(hours_diff)} 小时，将尝试补全 {fetch_limit} 条数据")
+                print(f"将尝试获取最近 {fetch_limit} 条数据来补全缺口...")
         
         # 2. 从交易所获取数据
         df = market_data.fetch_ohlcv(limit=fetch_limit) 
         
         if not df.empty:
+            # 简单加锁或直接赋值（Python GIL 保证赋值原子性，但逻辑上可能有竞争）
+            # 鉴于这是覆盖操作，且 fetch 的是最新的，通常没问题
             history_df = df
-            print(f"历史数据初始化完成，共 {len(history_df)} 条")
+            print(f"✅ 从交易所获取到 {len(history_df)} 条数据")
             
             # 3. 保存到本地 (去重)
-            print("正在同步初始数据到本地存储...")
+            print("正在同步数据到本地存储...")
             storage.save_to_csv(df, mode='a')
             storage.save_to_db(df)
         else:
@@ -128,10 +124,11 @@ def main():
                 notifier.send_alert(signal)
 
     # 1. 初始化历史数据
-    init_history()
+    sync_data()
     
     # 2. 启动 WebSocket 监听实时数据
-    ws_client = BinanceFuturesWS(on_candle_update=on_candle_update)
+    # 传入 sync_data 作为重连回调，实现断网重连后自动补齐数据
+    ws_client = BinanceFuturesWS(on_candle_update=on_candle_update, on_reconnect=sync_data)
     
     # 3. 阻塞主线程
     try:

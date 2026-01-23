@@ -7,10 +7,11 @@ from datetime import datetime
 from src.config import config
 
 class BinanceFuturesWS:
-    def __init__(self, symbol=None, timeframe=None, on_candle_update=None):
+    def __init__(self, symbol=None, timeframe=None, on_candle_update=None, on_reconnect=None):
         self.symbol = (symbol or config.SYMBOL).lower().replace('/', '').split(':')[0] # BTC/USDT:USDT -> btcusdt
         self.timeframe = timeframe or config.TIMEFRAME
         self.on_candle_update = on_candle_update # 改名: on_candle_closed -> on_candle_update
+        self.on_reconnect = on_reconnect
         
         # WebSocket URL for Binance Futures
         self.ws_url = f"wss://fstream.binance.com/ws/{self.symbol}@kline_{self.timeframe}"
@@ -19,6 +20,7 @@ class BinanceFuturesWS:
         self.wst = None
         self.is_running = False
         self.reconnect_delay = 5
+        self.connect_count = 0
 
     def start(self):
         self.is_running = True
@@ -68,6 +70,13 @@ class BinanceFuturesWS:
 
     def _on_open(self, ws):
         print("WebSocket 连接成功!")
+        self.connect_count += 1
+        # 如果不是第一次连接（即重连），或者是第一次但希望触发同步
+        # 这里我们假设 main.py 已经做过初始化同步，所以只有在重连时才触发
+        if self.connect_count > 1 and self.on_reconnect:
+            print("触发重连后数据同步...")
+            # 在新线程中执行，避免阻塞 WS 心跳
+            threading.Thread(target=self.on_reconnect, daemon=True).start()
 
     def _on_message(self, ws, message):
         try:
